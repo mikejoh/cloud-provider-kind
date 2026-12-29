@@ -137,6 +137,9 @@ func resolveExternalAuthBackend(
 			Message: fmt.Sprintf("externalAuth backend Service %s/%s not found", ns, backendRef.Name),
 		}
 	}
+	if err := validateBackendServiceType(svc); err != nil {
+		return "", err
+	}
 	port := int32(*backendRef.Port)
 	if !serviceHasPort(svc, port) {
 		return "", &ControllerError{

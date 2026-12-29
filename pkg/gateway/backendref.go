@@ -3,6 +3,7 @@ package gateway
 import (
 	"fmt"
 
+	corev1 "k8s.io/api/core/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
@@ -46,4 +47,17 @@ func backendRefToClusterName(defaultNamespace string, backendRef gatewayv1.Backe
 	clusterName := fmt.Sprintf("%s_%s_%s_%s_%d", namespace, backendRef.Name, group, kind, port)
 
 	return clusterName, nil
+}
+
+// validateBackendServiceType returns a ControllerError for ExternalName Services,
+// which the Gateway API recommends not supporting (CVE-2021-25740). They have no
+// cluster IP, and Envoy rejects the whole cluster update when one address is empty.
+func validateBackendServiceType(svc *corev1.Service) error {
+	if svc.Spec.Type != corev1.ServiceTypeExternalName {
+		return nil
+	}
+	return &ControllerError{
+		Reason:  string(gatewayv1.RouteReasonInvalidKind),
+		Message: fmt.Sprintf("Service %s/%s of type ExternalName is not supported as a backend", svc.Namespace, svc.Name),
+	}
 }

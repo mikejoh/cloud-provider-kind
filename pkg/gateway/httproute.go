@@ -361,11 +361,15 @@ func buildHTTPRouteAction(namespace string, backendRefs []gatewayv1.HTTPBackendR
 			}
 		}
 
-		if _, err := serviceLister.Services(ns).Get(string(backendRef.Name)); err != nil {
+		svc, err := serviceLister.Services(ns).Get(string(backendRef.Name))
+		if err != nil {
 			return nil, nil, &ControllerError{
 				Reason:  string(gatewayv1.RouteReasonBackendNotFound),
 				Message: "backend not found",
 			}
+		}
+		if err := validateBackendServiceType(svc); err != nil {
+			return nil, nil, err
 		}
 		clusterName, err := backendRefToClusterName(namespace, backendRef)
 		if err != nil {

@@ -718,6 +718,9 @@ func translateBackendRefToCluster(serviceLister corev1listers.ServiceLister, def
 	if err != nil {
 		return nil, fmt.Errorf("could not find service %s/%s: %w", ns, backendRef.Name, err)
 	}
+	if err := validateBackendServiceType(service); err != nil {
+		return nil, err
+	}
 
 	clusterName, err := backendRefToClusterName(defaultNamespace, backendRef)
 	if err != nil {

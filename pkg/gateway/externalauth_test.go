@@ -54,7 +54,11 @@ func httpExternalAuth(namespace, name string, port int32) *gatewayv1.HTTPExterna
 }
 
 func TestResolveExternalAuthBackend(t *testing.T) {
+	external := makeService("default", "external", 9000)
+	external.Spec.Type = corev1.ServiceTypeExternalName
+	external.Spec.ExternalName = "authz.example.com"
 	svcLister := newMockServiceLister(
+		external,
 		makeService("default", "authz", 9000),
 		makeService("infra", "authz", 9000),
 	)
@@ -99,6 +103,11 @@ func TestResolveExternalAuthBackend(t *testing.T) {
 				e.BackendRef.Kind = ptr.To(gatewayv1.Kind("Pod"))
 				return e
 			}(),
+			wantReason: string(gatewayv1.RouteReasonInvalidKind),
+		},
+		{
+			name:       "ExternalName service",
+			extAuth:    httpExternalAuth("", "external", 9000),
 			wantReason: string(gatewayv1.RouteReasonInvalidKind),
 		},
 		{

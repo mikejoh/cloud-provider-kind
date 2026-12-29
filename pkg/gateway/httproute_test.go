@@ -418,3 +418,51 @@ func TestTranslateHTTPRouteToEnvoyRoutes(t *testing.T) {
 		})
 	}
 }
+
+// An ExternalName Service has no cluster IP, so its Envoy cluster would have an empty
+// address. Envoy rejects the whole cluster update for that, which also keeps the
+// backends of every other route on the Gateway from being updated.
+func TestTranslateHTTPRouteToEnvoyRoutes_externalNameBackend(t *testing.T) {
+	external := makeService("default", "external", 80)
+	external.Spec.Type = corev1.ServiceTypeExternalName
+	external.Spec.ExternalName = "example.com"
+	svcLister := newMockServiceLister(external, makeAuthService("default", "svc", 80, "10.0.0.10"))
+
+	route := &gatewayv1.HTTPRoute{
+		ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: "default"},
+		Spec: gatewayv1.HTTPRouteSpec{
+			Rules: []gatewayv1.HTTPRouteRule{makeRuleWithBackend("external"), makeRuleWithBackend("svc")},
+		},
+	}
+	got := translateHTTPRouteToEnvoyRoutes(route, svcLister, newFakeReferenceGrantLister(nil, nil))
+
+	if got.resolvedRefsFailure == nil {
+		t.Fatal("ResolvedRefs condition is nil, want ResolvedRefs=False")
+	}
+	if got.resolvedRefsFailure.Reason != string(gatewayv1.RouteReasonInvalidKind) {
+		t.Errorf("ResolvedRefs.Reason = %q, want %q", got.resolvedRefsFailure.Reason, gatewayv1.RouteReasonInvalidKind)
+	}
+	if len(got.routes) != 2 {
+		t.Fatalf("got %d routes, want 2", len(got.routes))
+	}
+	if status := got.routes[0].route.GetDirectResponse().GetStatus(); status != 500 {
+		t.Errorf("the ExternalName rule answers %d, want 500", status)
+	}
+	if got.routes[1].route.GetRoute() == nil {
+		t.Error("the rule with a regular backend must still forward")
+	}
+	if len(got.backendRefs) != 1 {
+		t.Fatalf("got %d backendRefs, want only the regular one", len(got.backendRefs))
+	}
+	externalRef := route.Spec.Rules[0].BackendRefs[0].BackendRef
+	if cluster, err := translateBackendRefToCluster(svcLister, "default", externalRef); err == nil {
+		t.Errorf("got cluster %q for an ExternalName Service, want an error", cluster.Name)
+	}
+	cluster, err := translateBackendRefToCluster(svcLister, "default", got.backendRefs[0])
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := cluster.ValidateAll(); err != nil {
+		t.Errorf("Envoy would reject cluster %q: %v", cluster.Name, err)
+	}
+}
